@@ -15,7 +15,9 @@
 <style>
 html,body{margin:0;height:100%;background:#fbf3f5;color:#16171c;font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 @media (prefers-color-scheme:dark){html,body{background:#141118;color:#f2e9ee}}
-iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}
+iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:inherit}
+.gate[hidden]{display:none}
+.gate .err{color:#e07a96;font-weight:600;opacity:1}
 .gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box}
 .gate form{width:100%;max-width:340px;display:flex;flex-direction:column;gap:14px;text-align:center}
 .gate img{width:88px;height:88px;border-radius:20px;margin:0 auto}
@@ -31,8 +33,9 @@ iframe{position:fixed;inset:0;width:100%;height:100%;border:0;display:block}
     <img src="icon-180.png" alt="">
     <h1>Fic Shelf</h1>
     <p>Enter the access code once. This device remembers it.</p>
+    <p class="err" id="err" hidden></p>
     <label for="code" style="position:absolute;left:-9999px">Access code</label>
-    <input id="code" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Access code" required>
+    <input id="code" autocomplete="off" autocorrect="off" inputmode="text" autocapitalize="off" spellcheck="false" placeholder="Access code" required>
     <button type="submit">Open</button>
   </form>
 </div>
@@ -44,11 +47,11 @@ let code = '';
 let pass = '';
 try {
   const q = new URLSearchParams(location.search), h = location.hash.slice(1);
-  if (h && h !== 'reset') pass = h;
-  else {
-    const t = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
-    if (t) { const m = t.match(/https?:\/\/\S*archiveofourown\.org\S*/i); pass = 'link=' + encodeURIComponent(m ? m[0] : t.trim()); }
-  }
+  const t = [q.get('url'), q.get('text'), q.get('title')].filter(Boolean).join(' ');
+  if (t) {
+    const all = t + (h && !/^(add|link)=|^reset$/.test(h) ? '#' + h : ''), m = all.match(/archiveofourown\.org\/(?:collections\/[^\s\/]+\/)?works\/\d+/i);
+    pass = 'link=' + encodeURIComponent(m ? 'https://' + m[0] : t.trim());
+  } else if (h && h !== 'reset') pass = h;
   if (pass) sessionStorage.setItem('fs.pass', pass); else pass = sessionStorage.getItem('fs.pass') || '';
   if (location.search || (location.hash && location.hash !== '#reset')) history.replaceState(null, '', location.pathname);
 } catch (e) {}
@@ -62,14 +65,23 @@ function open(c) {
   f.title = 'Fic Shelf';
   f.allow = 'clipboard-read; clipboard-write';
   f.src = APP + '?k=' + encodeURIComponent(c) + (pass ? '#' + pass : '');
-  try { sessionStorage.removeItem('fs.pass'); } catch (e) {}
   document.body.appendChild(f);
 }
+/* the app says the code was wrong: forget it and ask again, keeping the shared fic for after */
+window.addEventListener('message', e => {
+  if (e.data !== 'fs:badcode') return;
+  try { localStorage.removeItem(KEY); if (pass) sessionStorage.setItem('fs.pass', pass); } catch (x) {}
+  document.querySelectorAll('iframe').forEach(f => f.remove());
+  const er = document.getElementById('err'); er.textContent = 'That code didn’t work. Check it and try again.'; er.hidden = false;
+  document.getElementById('gate').hidden = false; document.getElementById('code').value = '';
+});
+/* once the app has loaded properly, the shared fic is handed over */
+window.addEventListener('message', e => { if (e.data === 'fs:ok') try { sessionStorage.removeItem('fs.pass'); } catch (x) {} });
 if (code) open(code);
 else document.getElementById('gate').hidden = false;
 document.getElementById('f').addEventListener('submit', e => {
   e.preventDefault();
-  const c = document.getElementById('code').value.trim().toLowerCase();
+  const c = document.getElementById('code').value.toLowerCase().replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\s+/g, '');
   if (!c) return;
   try { localStorage.setItem(KEY, c); } catch (x) {}
   open(c);
